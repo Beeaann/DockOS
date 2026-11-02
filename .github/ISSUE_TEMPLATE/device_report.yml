@@ -1,0 +1,34 @@
+name: Device report
+description: Share how DockOS behaves on your phone, adapter and TV.
+labels: [device-report]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android / One UI version
+      placeholder: Galaxy S23 Ultra, Android 15 / One UI 7
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter / hub
+      placeholder: Anker 341 USB-C hub
+  - type: input
+    id: tv
+    attributes:
+      label: TV / monitor and resolution
+      placeholder: LG C2, 3840x2160 @ 60Hz
+  - type: textarea
+    id: checklist
+    attributes:
+      label: Checklist results
+      description: Results for T1–T14 from docs/DEVICE_TESTING.md (pass / fail / notes).
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostics report
+      description: Menu → Diagnostics → run the tests while docked → Copy report, then paste here.
+      render: markdown
+    validations:
+      required: true

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DockOS</string>
+    <string name="diagnostics_title">DockOS Diagnostics</string>
+    <string name="notif_channel_name">Console session</string>
+    <string name="notif_title">DockOS console is on</string>
+    <string name="notif_text_docked">Docked to TV. Quit from the dashboard to return to your phone.</string>
+    <string name="notif_text_undocked">Handheld mode. Quit from the dashboard to return to your phone.</string>
+    <string name="notif_action_exit">Exit console</string>
+</resources>

@@ -1,0 +1,28 @@
+name: Bug report
+description: Something doesn't work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android / One UI version
+    validations:
+      required: true
+  - type: dropdown
+    id: enhanced
+    attributes:
+      label: Enhanced mode (Settings → Enhanced mode)
+      options: ["On", Set up but unavailable, Not set up]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "Optional: `adb logcat -s DockOS/Session DockOS/Privileged`"
+      render: text
