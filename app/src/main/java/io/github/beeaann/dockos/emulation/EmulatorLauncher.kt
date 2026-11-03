@@ -10,7 +10,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
-import android.util.Log
+import android.provider.DocumentsContract
+import io.github.beeaann.dockos.diagnostics.DebugLog
 
 sealed interface LaunchResult {
     data class Started(val emulatorPackage: String) : LaunchResult
@@ -63,16 +64,22 @@ object EmulatorLauncher {
                 if (l.activity != null) setClassName(pkg, l.activity) else setPackage(pkg)
             }
         }
+        // Only pass on access DockOS holds itself: asking Android to grant write access to a
+        // folder DockOS can only read fails the whole launch (SecurityException).
+        val canWrite = runCatching {
+            val tree = DocumentsContract.buildTreeDocumentUri(uri.authority, DocumentsContract.getTreeDocumentId(uri))
+            context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }
+        }.getOrDefault(false)
         intent.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                (if (canWrite) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0),
         )
         return try {
             context.startActivity(intent, options)
             Roms.onLaunched(pkg, rom.key)
             LaunchResult.Started(pkg)
         } catch (t: Throwable) {
-            Log.w(TAG, "launch ${rom.fileName} in $pkg failed", t)
+            DebugLog.w(TAG, "launch ${rom.fileName} in $pkg failed", t)
             // The emulator's activity moved (renamed fork, new version): fall back to a plain VIEW.
             if (emulator.launch !is Launch.RetroArch && fallbackView(context, uri, pkg, options)) {
                 Roms.onLaunched(pkg, rom.key)
@@ -134,7 +141,7 @@ object EmulatorLauncher {
             }
         }
         val r = Privileged.exec(script, timeoutMs = 180_000)
-        Log.i(TAG, "stage ${rom.fileName} for $pkg (${files.size} files) -> ${r?.exitCode} ${r?.output?.take(200)}")
+        DebugLog.i(TAG, "stage ${rom.fileName} for $pkg (${files.size} files) -> ${r?.exitCode} ${r?.output?.take(200)}")
         return if (r?.ok == true) "$dstDir/${files.first()}" else null
     }
 
@@ -143,13 +150,7 @@ object EmulatorLauncher {
         val ext = path.substringAfterLast('.', "").lowercase()
         if (ext !in setOf("cue", "gdi", "m3u") || depth > 1) return emptyList()
         val text = Privileged.exec("head -c 65536 ${q(path)}", timeoutMs = 4_000)?.takeIf { it.ok }?.output ?: return emptyList()
-        val names = when (ext) {
-            "cue" -> CUE_FILE.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
-            "gdi" -> text.lines().drop(1).mapNotNull { line ->
-                GDI_TRACK.find(line.trim())?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
-            }
-            else -> text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        }.map { it.replace('\\', '/') }.filter { !it.startsWith("/") && ".." !in it }
+        val names = Roms.referencedFiles(ext, text)
         val dir = path.substringBeforeLast('/')
         // An .m3u lists discs that are often .cue sheets with their own track files.
         return names + names.flatMap { n -> companions("$dir/$n", depth + 1).map { "${n.substringBeforeLast('/', "").let { p -> if (p.isEmpty()) "" else "$p/" }}$it" } }
@@ -157,9 +158,6 @@ object EmulatorLauncher {
 
     /** Single-quotes [s] for the shell. */
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
-
-    private val CUE_FILE = Regex("""(?im)^\s*FILE\s+(?:"([^"]+)"|(\S+))""")
-    private val GDI_TRACK = Regex("""^\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))""")
 
     /** Whether [pkg] has "All files access"; null when that can't be checked (no enhanced mode). */
     suspend fun hasFileAccess(pkg: String): Boolean? =

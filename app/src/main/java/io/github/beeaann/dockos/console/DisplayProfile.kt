@@ -32,6 +32,43 @@ data class PixelSize(val width: Int, val height: Int) {
  */
 data class RenderProfile(val size: PixelSize, val density: Int)
 
+/** One output mode of the TV. */
+data class TvMode(val size: PixelSize, val refreshRate: Float) {
+    val area: Long get() = size.width.toLong() * size.height
+    fun sameAs(other: TvMode) = size == other.size && abs(refreshRate - other.refreshRate) < 0.5f
+    override fun toString() = "${size}@${"%.2f".format(java.util.Locale.US, refreshRate)}"
+}
+
+object OutputModes {
+    /** Fastest refresh rate DockOS picks: the phone never renders faster than 120 fps. */
+    private const val MAX_HZ = 121f
+
+    /**
+     * The TV mode to output, or null to leave Android's choice (no modes, or nothing smooth).
+     *
+     * Android always outputs the TV's highest resolution, whatever its refresh rate, so a 4K TV
+     * behind an adapter that can't carry 4K60 runs at 30Hz. With the phone's own panel off the
+     * TV also paces every app on the phone, so the whole console then runs at 30 fps.
+     *
+     * @param highRefresh false: the highest resolution at 60Hz (what games and emulators are
+     *   paced for; 50Hz-only TVs get 50Hz). true: the highest refresh rate up to 120Hz, then the
+     *   highest resolution at that rate.
+     */
+    fun pick(modes: List<TvMode>, highRefresh: Boolean): TvMode? {
+        val smooth = modes.filter { it.refreshRate >= 59f && it.refreshRate <= MAX_HZ }
+            .ifEmpty { modes.filter { it.refreshRate >= 49f && it.refreshRate <= MAX_HZ } }
+        if (smooth.isEmpty()) return null
+        return if (highRefresh) {
+            smooth.maxWith(compareBy<TvMode> { it.refreshRate.roundHz() }.thenBy { it.area })
+        } else {
+            smooth.maxWith(compareBy<TvMode> { it.area }.thenByDescending { abs(it.refreshRate - 60f) })
+        }
+    }
+
+    /** 59.94 and 60.000004 are both "60". */
+    private fun Float.roundHz(): Int = kotlin.math.round(this).toInt()
+}
+
 object DisplayProfiles {
     /**
      * Landscape width in dp that the docked UI is laid out for. 960dp is the Android TV

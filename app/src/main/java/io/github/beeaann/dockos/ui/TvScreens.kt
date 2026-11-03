@@ -43,9 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.beeaann.dockos.console.ConsoleSession
 import io.github.beeaann.dockos.privileged.Privileged
 import io.github.beeaann.dockos.settings.AspectMode
 import io.github.beeaann.dockos.settings.RenderResolution
+import io.github.beeaann.dockos.settings.TvOutput
 import io.github.beeaann.dockos.settings.TvSettings
 import io.github.beeaann.dockos.settings.UiSize
 import java.util.Locale
@@ -77,9 +79,21 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
                 }
             }
             item {
-                val now = ui.session.profile?.size?.let { "Now ${it.long}×${it.short}, ${ratioLabel(it.long.toDouble() / it.short)}" }
-                if (now != null) Text(now, color = p.textSecondary, fontSize = 14.sp)
-                else if (!ui.session.docked) Text("Connect a TV to see these changes live.", color = p.textSecondary, fontSize = 14.sp)
+                val tvNow = ui.session.tv?.let { "TV output ${it.size.long}×${it.size.short} at ${Math.round(it.refreshRate)}Hz" }
+                val now = ui.session.profile?.size?.let { "rendering ${it.long}×${it.short}, ${ratioLabel(it.long.toDouble() / it.short)}" }
+                val line = listOfNotNull(tvNow, now).joinToString("  ·  ")
+                if (line.isNotEmpty()) Text(line, color = p.textSecondary, fontSize = 14.sp)
+                else Text("Connect a TV to see these changes live.", color = p.textSecondary, fontSize = 14.sp)
+            }
+            item {
+                val limited = when (ui.session.tvLimit) {
+                    ConsoleSession.LIMIT_60 -> if (tv.output == TvOutput.HIGH_REFRESH) " (this TV: 60Hz)" else ""
+                    ConsoleSession.LIMIT_OFF -> if (tv.output != TvOutput.TV_DEFAULT) " (this TV: not supported)" else ""
+                    else -> ""
+                }
+                SettingRow("Refresh rate", tv.output.label + limited, null) {
+                    actions.updateTv { it.copy(output = next(TvOutput.entries.toTypedArray(), it.output)) }
+                }
             }
             item {
                 SettingRow("Adjust picture shape", aspectLabel(tv), first) { navigate(Screen.TV_PICTURE) }
@@ -136,8 +150,11 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
             }
             item {
                 Text(
-                    "Picture shape and resolution apply from the next game you start. Lower resolutions " +
-                        "run games more smoothly and keep the phone cooler; the TV scales the picture up.",
+                    "Refresh rate: Android always sends a TV its highest resolution, even when the adapter can only " +
+                        "carry it at 30Hz, which makes everything choppy. 60Hz picks the sharpest mode that runs at 60Hz, " +
+                        "which is what games and emulators are made for; the highest refresh rate makes menus smoother " +
+                        "but can make emulators stutter. Picture shape and resolution apply from the next game you start. " +
+                        "Lower resolutions run games more smoothly and keep the phone cooler; the TV scales the picture up.",
                     color = p.textSecondary, fontSize = 13.sp, modifier = Modifier.width(640.dp),
                 )
             }

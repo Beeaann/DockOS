@@ -40,6 +40,7 @@ data class GameSystem(
 
 object Systems {
     private val RETROARCH_PACKAGES = listOf("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32")
+    val retroArchPackages: List<String> get() = RETROARCH_PACKAGES
     const val RETROARCH_ACTIVITY = "com.retroarch.browser.retroactivity.RetroActivityFuture"
     /** Suggested when nothing is installed for a system: covers almost every retro system. */
     const val RETROARCH_STORE_PACKAGE = "com.retroarch"

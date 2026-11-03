@@ -7,4 +7,7 @@
     <string name="notif_text_docked">Docked to TV. Quit from the dashboard to return to your phone.</string>
     <string name="notif_text_undocked">Handheld mode. Quit from the dashboard to return to your phone.</string>
     <string name="notif_action_exit">Exit console</string>
+    <string name="guide_button_label">DockOS Guide button</string>
+    <string name="guide_button_service_summary">Makes the controller’s Guide button return to DockOS while the console is on.</string>
+    <string name="guide_button_service_description">While the DockOS console is on, pressing the controller’s Guide (Home) button returns to DockOS, even in apps that use the button themselves, such as RetroArch. Holding it sends it to the game instead. DockOS only looks at the Guide button; every other button goes straight to the game. DockOS turns this on with the console and off when you exit it.</string>
 </resources>

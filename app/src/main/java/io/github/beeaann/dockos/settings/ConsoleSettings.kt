@@ -33,6 +33,19 @@ enum class RenderResolution(val label: String, val maxShort: Int?) {
     P720("720p (smoothest)", 720),
 }
 
+/**
+ * Which of the TV's output modes to use. Android always picks the highest resolution, even when
+ * the adapter or TV input can only do it at 30Hz (common with 4K TVs), so DockOS picks instead.
+ */
+enum class TvOutput(val label: String) {
+    /** Highest resolution at 60Hz: what games and emulators are paced for. */
+    SMOOTH("60Hz (best for games)"),
+    /** Highest refresh rate (up to 120Hz), then resolution. */
+    HIGH_REFRESH("Highest refresh rate"),
+    /** Leave Android's choice alone. */
+    TV_DEFAULT("TV default"),
+}
+
 /** Dashboard and system UI size on the TV, as the dp width of the landscape canvas. */
 enum class UiSize(val label: String, val dpWidth: Int) {
     SMALL("Small", 1280),
@@ -56,6 +69,7 @@ data class TvSettings(
     val hideCutout: Boolean = true,
     val closeOtherGames: Boolean = true,
     val performanceMode: Boolean = true,
+    val output: TvOutput = TvOutput.SMOOTH,
 ) {
     /** The aspect ratio to render at, or null to match the TV. */
     val aspectRatio: Double?
@@ -67,6 +81,8 @@ object ConsoleSettings {
     private const val K_THEME = "theme"
     private const val K_HOME_DECLINED = "home_prompt_declined"
     private const val K_HIDE_DEBUG_NOTIFICATION = "hide_debug_notification"
+    private const val K_GUIDE_HOME = "guide_button_home"
+    private const val K_DEBUG_LOG = "debug_log"
     private lateinit var prefs: SharedPreferences
 
     private val _theme = MutableStateFlow(ThemeMode.SYSTEM)
@@ -98,6 +114,27 @@ object ConsoleSettings {
         prefs.edit { putString("ui_sounds", level.name) }
     }
 
+    private val _guideButtonHome = MutableStateFlow(true)
+    /**
+     * The controller's Guide/Home button always returns to DockOS while the console is on, even in
+     * apps that swallow it (RetroArch opens its own menu with it). Holding it sends it to the game.
+     */
+    val guideButtonHome: StateFlow<Boolean> = _guideButtonHome.asStateFlow()
+
+    fun setGuideButtonHome(on: Boolean) {
+        _guideButtonHome.value = on
+        prefs.edit { putBoolean(K_GUIDE_HOME, on) }
+    }
+
+    private val _debugLog = MutableStateFlow(false)
+    /** Record a detailed debug log to a file (off by default; for testing and bug reports). */
+    val debugLog: StateFlow<Boolean> = _debugLog.asStateFlow()
+
+    fun setDebugLog(on: Boolean) {
+        _debugLog.value = on
+        prefs.edit { putBoolean(K_DEBUG_LOG, on) }
+    }
+
     private val _tv = MutableStateFlow(TvSettings())
     val tv: StateFlow<TvSettings> = _tv.asStateFlow()
 
@@ -117,6 +154,7 @@ object ConsoleSettings {
             putBoolean("tv_hide_cutout", t.hideCutout)
             putBoolean("tv_close_other", t.closeOtherGames)
             putBoolean("tv_performance", t.performanceMode)
+            putString("tv_output", t.output.name)
         }
     }
 
@@ -140,7 +178,10 @@ object ConsoleSettings {
             hideCutout = prefs.getBoolean("tv_hide_cutout", d.hideCutout),
             closeOtherGames = prefs.getBoolean("tv_close_other", d.closeOtherGames),
             performanceMode = prefs.getBoolean("tv_performance", d.performanceMode),
+            output = enumPref("tv_output", d.output),
         )
+        _guideButtonHome.value = prefs.getBoolean(K_GUIDE_HOME, true)
+        _debugLog.value = prefs.getBoolean(K_DEBUG_LOG, false)
     }
 
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): E =

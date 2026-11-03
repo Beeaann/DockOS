@@ -74,6 +74,51 @@ class DisplayProfileTest {
     }
 }
 
+class OutputModesTest {
+    private fun m(w: Int, h: Int, hz: Float) = TvMode(PixelSize(w, h), hz)
+
+    // A Panasonic 4K TV behind a USB-C adapter without 4K60 bandwidth (from a real device log):
+    // 4K only at 30/25/24Hz, 1080p up to 120Hz. Android picks 4K30 on its own.
+    private val panasonic = listOf(
+        m(3840, 2160, 30.000002f), m(3840, 2160, 25f), m(3840, 2160, 24.000002f),
+        m(1920, 1080, 120.00001f), m(1920, 1080, 100f), m(1920, 1080, 60.000004f), m(1920, 1080, 50f),
+        m(1920, 1080, 30.000002f), m(1280, 720, 60.000004f), m(720, 480, 60.000004f),
+    )
+
+    @Test fun `smooth picks 1080p60 over 4K30`() {
+        assertEquals(m(1920, 1080, 60.000004f), OutputModes.pick(panasonic, highRefresh = false))
+    }
+
+    @Test fun `high refresh picks 1080p120`() {
+        assertEquals(m(1920, 1080, 120.00001f), OutputModes.pick(panasonic, highRefresh = true))
+    }
+
+    @Test fun `smooth keeps 4K when the adapter can do 4K60`() {
+        val modes = panasonic + m(3840, 2160, 60f) + m(3840, 2160, 59.94f)
+        assertEquals(m(3840, 2160, 60f), OutputModes.pick(modes, highRefresh = false))
+    }
+
+    @Test fun `high refresh prefers resolution among equal rates and caps at 120`() {
+        val modes = listOf(m(2560, 1440, 120f), m(1920, 1080, 120f), m(1920, 1080, 144f), m(3840, 2160, 60f))
+        assertEquals(m(2560, 1440, 120f), OutputModes.pick(modes, highRefresh = true))
+    }
+
+    @Test fun `50Hz-only TV gets 50Hz`() {
+        val modes = listOf(m(3840, 2160, 25f), m(1920, 1080, 50f), m(1280, 720, 50f))
+        assertEquals(m(1920, 1080, 50f), OutputModes.pick(modes, highRefresh = false))
+    }
+
+    @Test fun `nothing smooth or no modes leaves Android's choice`() {
+        assertNull(OutputModes.pick(listOf(m(3840, 2160, 30f), m(3840, 2160, 24f)), highRefresh = false))
+        assertNull(OutputModes.pick(emptyList(), highRefresh = true))
+    }
+
+    @Test fun `sameAs tolerates float noise`() {
+        assertEquals(true, m(1920, 1080, 60.000004f).sameAs(m(1920, 1080, 60f)))
+        assertEquals(false, m(1920, 1080, 60f).sameAs(m(1920, 1080, 120f)))
+    }
+}
+
 class WmParserTest {
     @Test fun `parses physical and override size`() {
         val s = WmParser.parse("Physical size: 1440x3088\nOverride size: 1080x2316\n")

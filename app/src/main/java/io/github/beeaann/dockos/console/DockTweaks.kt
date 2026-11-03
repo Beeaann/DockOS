@@ -2,7 +2,7 @@ package io.github.beeaann.dockos.console
 
 import android.content.SharedPreferences
 import android.os.Build
-import android.util.Log
+import io.github.beeaann.dockos.diagnostics.DebugLog
 import androidx.core.content.edit
 import io.github.beeaann.dockos.privileged.Privileged
 import io.github.beeaann.dockos.settings.TvSettings
@@ -127,17 +127,17 @@ internal object DockTweaks {
         // Remember even unsupported tweaks so they aren't re-probed on every dashboard visit.
         prefs.edit(commit = true) { putString(PREFIX + t.key, orig) }
         if (cmd == null) {
-            Log.i(TAG, "${t.key}: not supported here ($orig)")
+            DebugLog.i(TAG, "${t.key}: not supported here ($orig)")
             return
         }
         val r = Privileged.exec(cmd)
-        Log.i(TAG, "apply ${t.key} (orig=$orig) -> ${r?.exitCode} ${r?.output}")
+        DebugLog.i(TAG, "apply ${t.key} (orig=$orig) -> ${r?.exitCode} ${r?.output}")
     }
 
     private suspend fun restore(prefs: SharedPreferences, t: Tweak) {
         val orig = prefs.getString(PREFIX + t.key, null) ?: return
         val r = Privileged.exec(t.restore(orig)) ?: return // enhanced mode unavailable: retry later
-        Log.i(TAG, "restore ${t.key} (orig=$orig) -> ${r.exitCode} ${r.output}")
+        DebugLog.i(TAG, "restore ${t.key} (orig=$orig) -> ${r.exitCode} ${r.output}")
         // Keep the original until it has really been put back (a timed-out command may not have
         // run): forgetting it would make the next dock record DockOS's own change as "original".
         if (r.ok) prefs.edit(commit = true) { remove(PREFIX + t.key) }

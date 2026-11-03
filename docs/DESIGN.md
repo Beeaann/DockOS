@@ -106,6 +106,16 @@ Inputs: the physical panel size (from `wm size`) and the TV's active mode (from 
 *Planned:* a "maximum render resolution" setting (for example a 1080p cap on a 4K TV) to trade
 sharpness for frame rate and heat.
 
+**TV output mode.** Android always outputs a TV's highest resolution, whatever its refresh rate.
+USB-C adapters without 4K60 bandwidth then run 4K TVs at 30Hz, and with the phone's panel off
+the TV paces every app, so the whole console (emulators included) runs at 30 fps. DockOS picks
+the mode itself (Settings → TV → Refresh rate, `OutputModes.pick`): by default the highest
+resolution at 60Hz (1080p60 instead of 4K30), optionally the highest refresh rate up to 120Hz.
+It's set with `cmd display set-user-preferred-display-mode W H HZ <display> false` (shell holds
+`MODIFY_USER_PREFERRED_DISPLAY_MODE`; `false` = not persisted, so it ends with the connection)
+and cleared on Exit console. A mode Android accepts but doesn't switch to is detected after 10 s
+and not requested again until the TV is replugged, since every attempt makes the TV re-sync.
+
 ## 6. Home screen
 
 ```
@@ -146,6 +156,15 @@ sharpness for frame rate and heat.
   joystick → D-pad translation handle navigation. Compose focus handles everything else.
 - **A** = confirm / start / resume (handled explicitly, not via fallback keys), **B** = back,
   **+ (Start)** = options for the focused game, **X** = close the focused running game.
+- **Guide/Home** returns to DockOS from any game while the console is on. Android only turns an
+  *unhandled* Guide press into Home, and some apps handle every gamepad key (RetroArch opens its
+  menu with Guide and marks all buttons handled), which trapped the player. `GuideButtonService`
+  is a key-filtering accessibility service (no window content, no events) that sees Guide first:
+  press = Home, hold 0.5 s = sent to the game (RetroArch gets F1, its menu key). Every other key
+  is returned unhandled at once. DockOS switches it on with the console and off on Exit console
+  by editing `enabled_accessibility_services` with its self-granted WRITE_SECURE_SETTINGS
+  (Settings → Guide button in games turns it off). Note: injected key events (`adb shell input`)
+  bypass accessibility filters; test with a real controller or a virtual one (`hid` command).
 - Planned: Nintendo-style A/B swap, a controller test screen, rumble on focus (opt-in).
 - **Out of scope:** system-wide remapping or dead zones for *other apps*. A normal app cannot
   remap input for other apps; per-game remapping belongs to the game or emulator.

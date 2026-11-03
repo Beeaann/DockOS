@@ -12,6 +12,8 @@ data class ExternalDisplay(
     val name: String,
     val size: PixelSize,
     val refreshRate: Float,
+    /** Every mode the TV and adapter offer (Android always picks the highest resolution, whatever its refresh rate). */
+    val modes: List<TvMode> = emptyList(),
 ) {
     override fun toString() = "$name ${size} @ ${"%.0f".format(refreshRate)}Hz"
 }
@@ -32,12 +34,15 @@ class DockMonitor(
     private val displayManager = context.getSystemService(DisplayManager::class.java)
     private var last: ExternalDisplay? = null
     private var started = false
+    /** What of the built-in display matters for the panel's power state; see [onDisplayChanged]. */
+    private var internalSignature: String? = null
 
     fun start() {
         if (started) return
         started = true
         displayManager.registerDisplayListener(this, Handler(Looper.getMainLooper()))
         last = current()
+        internalSignature = internalSignature()
         onChange(last)
     }
 
@@ -66,7 +71,8 @@ class DockMonitor(
 
     private fun describe(d: Display): ExternalDisplay {
         val mode = d.mode
-        return ExternalDisplay(d.displayId, d.name, PixelSize(mode.physicalWidth, mode.physicalHeight), mode.refreshRate)
+        val modes = d.supportedModes.map { TvMode(PixelSize(it.physicalWidth, it.physicalHeight), it.refreshRate) }
+        return ExternalDisplay(d.displayId, d.name, PixelSize(mode.physicalWidth, mode.physicalHeight), mode.refreshRate, modes)
     }
 
     /** Display.getType() is hidden; TYPE_EXTERNAL (2) is a wired HDMI/DisplayPort output. */
@@ -87,8 +93,26 @@ class DockMonitor(
     override fun onDisplayAdded(displayId: Int) = update()
     override fun onDisplayRemoved(displayId: Int) = update()
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId == Display.DEFAULT_DISPLAY && last != null) onInternalChanged()
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            // The built-in display reports a change for every refresh-rate switch, which adaptive
+            // refresh and games (emulators especially) trigger constantly. Re-asserting "panel off"
+            // for each one starts a privileged process mid-game, which causes stutter and audio
+            // dropouts, so only react to changes that can actually power the panel back on.
+            val sig = internalSignature()
+            if (sig != internalSignature) {
+                internalSignature = sig
+                if (last != null) onInternalChanged()
+            }
+        }
         update()
+    }
+
+    @Suppress("DEPRECATION") // getRealSize: the logical size `wm size` changes.
+    private fun internalSignature(): String? {
+        val d = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val real = android.graphics.Point().also { d.getRealSize(it) }
+        val mode = d.mode
+        return "${d.state} ${mode.physicalWidth}x${mode.physicalHeight} ${real.x}x${real.y} ${d.rotation}"
     }
 
     private companion object {

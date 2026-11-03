@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -152,8 +153,11 @@ fun ButtonPrompt(
     val p = LocalPalette.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        // Tappable on a touch screen, but never a D-pad focus stop: on a controller the prompt's
+        // own button does this, and stopping on prompts gets in the way of moving between rows.
         modifier = if (onClick == null) Modifier else Modifier
             .clip(RoundedCornerShape(50))
+            .focusProperties { canFocus = false }
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {

@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.beeaann.dockos.console.ConsoleSession
 import io.github.beeaann.dockos.console.HomeRole
+import io.github.beeaann.dockos.diagnostics.DebugLog
 import io.github.beeaann.dockos.diagnostics.DiagnosticsActivity
 import io.github.beeaann.dockos.emulation.EmulatorLauncher
 import io.github.beeaann.dockos.emulation.GameSystem
@@ -115,6 +115,15 @@ class MainActivity : ComponentActivity(), ConsoleActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened by the Home button while the console is off: DockOS is still registered as home
+        // (an Exit console that didn't finish, or a role Android hasn't handed back yet). Home must
+        // never turn the console on, so give home back and step aside instead. Only opening DockOS
+        // from the launcher starts the console.
+        if (savedInstanceState == null && intent?.hasCategory(Intent.CATEGORY_HOME) == true && !ConsoleSession.state.value.active) {
+            ConsoleSession.releaseHome()
+            finish()
+            return
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         // Console turned off elsewhere (e.g. the notification's "Exit console"): close the dashboard.
@@ -267,7 +276,7 @@ class MainActivity : ComponentActivity(), ConsoleActions {
 
     override fun launch(entry: AppEntry, from: Rect?) {
         if (launching) {
-            Log.w(TAG, "launch ${entry.packageName} ignored: another launch is still in progress")
+            DebugLog.w(TAG, "launch ${entry.packageName} ignored: another launch is still in progress")
             return
         }
         val rom = entry.rom
@@ -293,6 +302,11 @@ class MainActivity : ComponentActivity(), ConsoleActions {
         // The same emulator still has a different game open: restart it so the new game loads.
         val restartEmulator = rom != null && !isRunning && target in runningPackages
         launching = true
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        DebugLog.d(TAG) {
+            "launch ${entry.label} (${entry.packageName}) in $target running=$isRunning restartEmulator=$restartEmulator " +
+                "close=$others docked=${ConsoleSession.state.value.docked} tv=${ConsoleSession.state.value.tv}"
+        }
         lifecycleScope.launch {
             try {
                 val ready = Privileged.status.value == Privileged.Status.READY
@@ -339,6 +353,10 @@ class MainActivity : ComponentActivity(), ConsoleActions {
                         is LaunchResult.NoEmulator -> { chooseEmulator(r.system); false }
                         is LaunchResult.Failed -> { Sfx.play(Sfx.Sound.ERROR); toast(r.message); false }
                     }
+                }
+                DebugLog.d(TAG) {
+                    "launch ${entry.label}: started=$started staged=${stagedPath != null} closed=$closed " +
+                        "in ${android.os.SystemClock.elapsedRealtime() - t0}ms"
                 }
                 if (started) {
                     if (rom != null) library.markPlayed(entry.packageName)
@@ -502,7 +520,7 @@ class MainActivity : ComponentActivity(), ConsoleActions {
 
     override fun removeRomFolder(uri: String) = Roms.removeFolder(uri)
 
-    override fun rescanRoms() = Roms.scan()
+    override fun rescanRoms() = Roms.scan(retryArt = true)
 
     override fun setDownloadArt(on: Boolean) = Roms.setDownloadArt(on)
 
@@ -518,6 +536,54 @@ class MainActivity : ComponentActivity(), ConsoleActions {
         }
         Roms.cycleEmulator(system)
         Roms.emulatorFor(system)?.let { toast("${system.name}: ${it.first.label}") }
+    }
+
+    override fun uninstall(entry: AppEntry) {
+        val rom = entry.rom
+        if (rom == null) {
+            // Android's own confirmation; the library refreshes when DockOS is back on screen.
+            DebugLog.i(TAG, "uninstall ${entry.packageName}")
+            if (!tryStart(Intent(Intent.ACTION_DELETE, Uri.parse("package:${entry.packageName}")))) {
+                toast("Can't uninstall ${entry.label} from here")
+                appInfo(entry)
+            }
+            return
+        }
+        lifecycleScope.launch {
+            // An emulator still running this game keeps it open: close it first.
+            if (entry.packageName in running && Privileged.status.value == Privileged.Status.READY) {
+                Roms.emulatorPackagesWithGames().entries.firstOrNull { it.value == entry.packageName }?.key?.let {
+                    runningGames.closeQuietly(listOf(it))
+                    Roms.onClosed(it)
+                }
+            }
+            if (Roms.delete(rom)) {
+                Sfx.play(Sfx.Sound.CLOSE)
+                toast("Deleted ${entry.label}")
+                running = running - entry.packageName
+                refreshLibrary()
+            } else {
+                Sfx.play(Sfx.Sound.ERROR)
+                Toast.makeText(
+                    this@MainActivity,
+                    "Couldn't delete ${entry.label}. Turn on enhanced mode, or remove and re-add its game folder.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    override fun exportDebugLog() {
+        lifecycleScope.launch {
+            val where = DebugLog.export()
+            if (where != null) Toast.makeText(this@MainActivity, "Saved to $where", Toast.LENGTH_LONG).show()
+            else toast("Couldn't save the debug log")
+        }
+    }
+
+    override fun clearDebugLog() {
+        DebugLog.clear()
+        toast("Debug log cleared")
     }
 
     override fun signIn() {

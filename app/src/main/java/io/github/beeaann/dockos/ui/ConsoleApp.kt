@@ -77,6 +77,11 @@ interface ConsoleActions {
     fun chooseEmulator(system: GameSystem)
     /** The player's call on whether an app is a game (true/false), or back to automatic (null). */
     fun setGame(entry: AppEntry, isGame: Boolean?)
+    /** Uninstalls an app (Android asks to confirm), or deletes an emulated game's file (the UI already asked). */
+    fun uninstall(entry: AppEntry)
+    /** Saves the debug log to Downloads. */
+    fun exportDebugLog()
+    fun clearDebugLog()
 }
 
 /** Everything the console UI shows. */

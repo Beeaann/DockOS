@@ -9,7 +9,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
-import android.util.Log
+import io.github.beeaann.dockos.diagnostics.DebugLog
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import io.github.beeaann.dockos.settings.ConsoleSettings
@@ -120,15 +120,15 @@ object Privileged {
                 set(Status.NOT_SET_UP, "Pairing was removed; set up again")
                 return@withContext null
             } catch (t: Throwable) {
-                Log.w(TAG, "connect failed", t)
+                DebugLog.w(TAG, "connect failed", t)
                 false
             }
             if (!connected) {
-                Log.i(TAG, "connectTls returned false (wireless debugging off, or not discoverable while the phone sleeps)")
+                DebugLog.i(TAG, "connectTls returned false (wireless debugging off, or not discoverable while the phone sleeps)")
                 set(Status.UNAVAILABLE, if (hasWriteSecureSettings()) "Wireless debugging didn't respond" else "Turn on Wireless debugging")
                 return@withContext null
             }
-            Log.i(TAG, "connected")
+            DebugLog.i(TAG, "connected")
             set(Status.READY, null)
             ensureSelfGrants(m)
             if (ConsoleSettings.hideDebugNotification.value) scope.launch { hideDebugNotification() }
@@ -142,7 +142,7 @@ object Privileged {
         val ok = try {
             m.pair(host ?: "127.0.0.1", port, code)
         } catch (t: Throwable) {
-            Log.w(TAG, "pair failed", t)
+            DebugLog.w(TAG, "pair failed", t)
             false
         }
         if (ok) {
@@ -160,7 +160,7 @@ object Privileged {
                 return@withContext runShell(m, command, timeoutMs)
             } catch (t: Throwable) {
                 // Usually adbd restarted (USB replug, Wireless debugging toggled): reconnect once.
-                Log.w(TAG, "exec failed, reconnecting: $command", t)
+                DebugLog.w(TAG, "exec failed, reconnecting: $command", t)
                 runCatching { m.disconnect() }
                 set(Status.UNAVAILABLE, "Reconnecting…")
             }
@@ -190,7 +190,7 @@ object Privileged {
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         val watchdog = watchdogs.schedule({
             timedOut.set(true)
-            Log.w(TAG, "shell timed out after ${timeoutMs}ms: ${command.lineSequence().first().take(80)}")
+            DebugLog.w(TAG, "shell timed out after ${timeoutMs}ms: ${command.lineSequence().first().take(80)}")
             runCatching { stream.close() }
         }, timeoutMs, TimeUnit.MILLISECONDS)
         try {
@@ -276,14 +276,14 @@ object Privileged {
         runCatching {
             Settings.Global.putInt(cr, Settings.Global.ADB_ENABLED, 1)
             Settings.Global.putInt(cr, ADB_WIFI_ENABLED, 1)
-        }.onFailure { Log.w(TAG, "could not enable wireless debugging", it) }
+        }.onFailure { DebugLog.w(TAG, "could not enable wireless debugging", it) }
         delay(1_500) // adbd needs a moment to start listening and advertise over mDNS
     }
 
     private fun ensureSelfGrants(m: DockAdbManager) {
         if (hasWriteSecureSettings()) return
         runCatching { runShell(m, "pm grant ${app.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}", 10_000) }
-            .onFailure { Log.w(TAG, "self-grant failed", it) }
+            .onFailure { DebugLog.w(TAG, "self-grant failed", it) }
     }
 
     @Suppress("DEPRECATION") // allNetworks: activeNetwork alone misses Wi-Fi when Ethernet is primary.

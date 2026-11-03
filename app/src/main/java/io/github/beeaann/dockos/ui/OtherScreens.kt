@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.beeaann.dockos.BuildConfig
 import io.github.beeaann.dockos.emulation.Systems
+import io.github.beeaann.dockos.input.GuideButton
 import io.github.beeaann.dockos.privileged.AdbPairing
 import io.github.beeaann.dockos.privileged.Privileged
 import io.github.beeaann.dockos.profile.FriendsResult
@@ -74,6 +75,7 @@ fun AllAppsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> Uni
     val systems = Systems.all.filter { s -> all.any { it.rom?.systemId == s.id } }
     val filters = listOf(FILTER_ALL to "All", FILTER_GAMES to "Games", FILTER_APPS to "Apps") + systems.map { it.id to it.shortName }
     var options by remember { mutableStateOf<io.github.beeaann.dockos.library.AppEntry?>(null) }
+    var confirmDelete by remember { mutableStateOf<io.github.beeaann.dockos.library.AppEntry?>(null) }
     var filter by rememberSaveable { mutableStateOf(FILTER_ALL) }
     if (filters.none { it.first == filter }) filter = FILTER_ALL
     val apps = all.filter {
@@ -166,11 +168,13 @@ fun AllAppsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> Uni
                     add(DialogAction("Detect automatically") { options = null; actions.setGame(entry, null) })
                 }
                 add(DialogAction(if (entry.rom != null) "Emulator info" else "App info") { options = null; actions.appInfo(entry) })
+                add(uninstallAction(entry, actions, close = { options = null }) { confirmDelete = it })
                 add(DialogAction("Cancel") { options = null })
             },
             onDismiss = { options = null },
         )
     }
+    confirmDelete?.let { entry -> DeleteGameDialog(entry, actions) { confirmDelete = null } }
 }
 
 private const val FILTER_ALL = "__all"
@@ -284,6 +288,7 @@ private fun ActionButton(label: String, requester: FocusRequester?, onClick: () 
 
 @Composable
 fun SettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> Unit, navigate: (Screen) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val first = remember { FocusRequester() }
     val next = mapOf(ThemeMode.SYSTEM to ThemeMode.LIGHT, ThemeMode.LIGHT to ThemeMode.DARK, ThemeMode.DARK to ThemeMode.SYSTEM)
     ScreenScaffold("Settings", onBack) {
@@ -335,7 +340,28 @@ fun SettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> Un
                 }
             }
             item { SettingRow("Controllers", "", null) { navigate(Screen.CONTROLLERS) } }
+            item {
+                val guide by ConsoleSettings.guideButtonHome.collectAsState()
+                val value = when {
+                    !guide -> "Games decide"
+                    !GuideButton.canManage(context) -> "Needs enhanced mode (set up once)"
+                    else -> "Back to DockOS · hold for game menu"
+                }
+                SettingRow("Guide button in games", value, null) { ConsoleSettings.setGuideButtonHome(!guide) }
+            }
             item { SettingRow("Diagnostics", "", null, actions::openDiagnostics) }
+            item {
+                val debug by ConsoleSettings.debugLog.collectAsState()
+                SettingRow("Debug log", if (debug) "Recording" else "Off", null) { ConsoleSettings.setDebugLog(!debug) }
+            }
+            item {
+                val debug by ConsoleSettings.debugLog.collectAsState()
+                if (debug) SettingRow("Save debug log", "To Downloads/DockOS", null, actions::exportDebugLog)
+            }
+            item {
+                val debug by ConsoleSettings.debugLog.collectAsState()
+                if (debug) SettingRow("Clear debug log", "", null, actions::clearDebugLog)
+            }
             item { SettingRow("About DockOS", "Version ${BuildConfig.VERSION_NAME}", null) {} }
         }
     }

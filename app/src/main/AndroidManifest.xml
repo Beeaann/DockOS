@@ -18,6 +18,8 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Fallback "Close software" when enhanced mode is unavailable (background processes only). -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!-- Options → Uninstall: Android's own uninstall confirmation for an app or game. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Gamepads are optional hardware; the app must still install on any phone. -->
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
@@ -93,6 +95,23 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user-started console session alive to react to TV dock/undock events." />
+        </service>
+
+        <!--
+            Guide button → DockOS while the console is on, even in apps that swallow the button.
+            Key filtering only; switched on with the console and off on Exit console.
+        -->
+        <service
+            android:name=".input.GuideButtonService"
+            android:exported="true"
+            android:label="@string/guide_button_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/guide_button_service" />
         </service>
 
         <!-- Receives the wireless-debugging pairing code typed into DockOS's notification. -->

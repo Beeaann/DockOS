@@ -12,6 +12,7 @@ class DockOsApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ConsoleSettings.init(this)
+        io.github.beeaann.dockos.diagnostics.DebugLog.init(this)
         PlayGamesProfile.init(this)
         ConsoleService.createChannel(this)
         Privileged.init(this)

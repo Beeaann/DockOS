@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
-import android.util.Log
+import io.github.beeaann.dockos.diagnostics.DebugLog
 import io.github.beeaann.dockos.privileged.Privileged
 import kotlinx.coroutines.delay
 
@@ -78,7 +78,7 @@ object HomeRole {
                 Privileged.exec("cmd package set-home-activity --user $userId $component")
                 if (awaitHolder(context, packageName)) return true
             }
-            Log.w(TAG, "HOME role not granted to $packageName (attempt ${attempt + 1})")
+            DebugLog.w(TAG, "HOME role not granted to $packageName (attempt ${attempt + 1})")
             delay(600)
         }
         return false

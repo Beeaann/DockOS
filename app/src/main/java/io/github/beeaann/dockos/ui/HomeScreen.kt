@@ -102,6 +102,7 @@ fun HomeScreen(
     var focusedKey by remember { mutableStateOf(initialFocus) }
     var options by remember { mutableStateOf<AppEntry?>(null) }
     var confirmClose by remember { mutableStateOf<AppEntry?>(null) }
+    var confirmDelete by remember { mutableStateOf<AppEntry?>(null) }
     var powerMenu by remember { mutableStateOf(false) }
 
     val focused = entries.firstOrNull { it.packageName == focusedKey }
@@ -174,6 +175,7 @@ fun HomeScreen(
                         add(DialogAction("Move to Apps") { options = null; actions.setGame(entry, false) })
                         add(DialogAction("App info") { options = null; actions.appInfo(entry) })
                     }
+                    add(uninstallAction(entry, actions, close = { options = null }) { confirmDelete = it })
                     add(DialogAction("Cancel") { options = null })
                 },
                 onDismiss = { options = null },
@@ -190,6 +192,7 @@ fun HomeScreen(
                 onDismiss = { confirmClose = null },
             )
         }
+        confirmDelete?.let { entry -> DeleteGameDialog(entry, actions) { confirmDelete = null } }
         if (powerMenu) {
             ConsoleDialog(
                 title = "Power",
@@ -207,11 +210,37 @@ fun HomeScreen(
 
 private const val ALL_SOFTWARE = "__all_software"
 
+/**
+ * Options → Uninstall (apps: Android's own confirmation) or Delete game (emulated games: asks
+ * first through [onConfirmDelete], since there's no system dialog for a file).
+ */
+internal fun uninstallAction(entry: AppEntry, actions: ConsoleActions, close: () -> Unit, onConfirmDelete: (AppEntry) -> Unit) =
+    if (entry.rom != null) DialogAction("Delete game") { close(); onConfirmDelete(entry) }
+    else DialogAction("Uninstall") { close(); actions.uninstall(entry) }
+
 @Composable
-private fun rememberImageArt(packageName: String?, actions: ConsoleActions) =
-    produceState<io.github.beeaann.dockos.library.Art?>(null, packageName) {
-        value = packageName?.let { actions.art(it) }
-    }.value
+internal fun DeleteGameDialog(entry: AppEntry, actions: ConsoleActions, onDone: () -> Unit) {
+    val rom = entry.rom ?: return
+    ConsoleDialog(
+        title = "Delete ${entry.label}?",
+        message = "Deletes ${rom.fileName} from your phone. Saves in the emulator are kept.",
+        actions = listOf(
+            DialogAction("Cancel") { onDone() },
+            DialogAction("Delete") { onDone(); actions.uninstall(entry) },
+        ),
+        onDismiss = onDone,
+    )
+}
+
+@Composable
+private fun rememberImageArt(packageName: String?, actions: ConsoleActions): io.github.beeaann.dockos.library.Art? {
+    // Keeps the previous art until the new one is ready (produceState would reset to null on every
+    // key change), so moving along the row doesn't flash the background tint to the default
+    // colour and back, recomposing the whole screen twice per step.
+    val state = remember { mutableStateOf<io.github.beeaann.dockos.library.Art?>(null) }
+    LaunchedEffect(packageName) { state.value = packageName?.let { actions.art(it) } }
+    return state.value
+}
 
 // ---------------------------------------------------------------- top bar
 
@@ -594,7 +623,7 @@ private fun BottomBar(ui: ConsoleUiState) {
         val status = buildList {
             ui.session.notice?.let { add(it) }
             if (ui.privileged != Privileged.Status.READY) add("Limited mode")
-            ui.session.tv?.let { add("TV ${it.size.long}×${it.size.short}") }
+            ui.session.tv?.let { add("TV ${it.size.long}×${it.size.short} · ${kotlin.math.round(it.refreshRate).toInt()}Hz") }
         }
         Text(
             status.joinToString("  ·  "),
