@@ -146,16 +146,24 @@ object Roms {
         scan()
     }
 
-    /** Rescans when the last scan is older than [maxAgeMs] (new games copied over since). */
+    /** A scan has run since DockOS started: the first [scanIfStale] always scans, later ones only when stale. */
+    @Volatile private var scannedThisRun = false
+
+    /**
+     * Scans once each time DockOS starts (games copied over while it wasn't running show up right
+     * away), and after that only when the last scan is older than [maxAgeMs].
+     */
     fun scanIfStale(maxAgeMs: Long = 60 * 60_000L) {
         val s = _state.value
-        if (s.folders.isNotEmpty() && !s.scanning && System.currentTimeMillis() - s.lastScan > maxAgeMs) scan()
+        if (s.folders.isEmpty() || s.scanning) return
+        if (!scannedThisRun || System.currentTimeMillis() - s.lastScan > maxAgeMs) scan()
     }
 
     /** @param retryArt also look up box art again for games remembered as having none. */
     fun scan(retryArt: Boolean = false) {
         if (retryArt) scope.launch { forgetArtMisses() }
         if (_state.value.scanning) return
+        scannedThisRun = true
         _state.update { it.copy(scanning = true) }
         scope.launch {
             val found = mutableListOf<Rom>()

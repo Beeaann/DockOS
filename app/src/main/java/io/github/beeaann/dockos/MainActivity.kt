@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity(), ConsoleActions {
 
     override fun onResume() {
         super.onResume()
+        Sfx.setForeground(true)
         hideSystemBars()
         Privileged.refresh()
         ConsoleSession.onDashboardVisible(true)
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity(), ConsoleActions {
     }
 
     override fun onPause() {
+        Sfx.setForeground(false)
         ConsoleSession.onDashboardVisible(false)
         super.onPause()
     }

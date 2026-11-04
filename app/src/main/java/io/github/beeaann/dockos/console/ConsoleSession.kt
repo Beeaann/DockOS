@@ -41,8 +41,15 @@ data class ConsoleState(
     val notice: String? = null,
     /** This TV dropped the signal at a mode DockOS picked: "60" = high refresh rates fail, "off" = 60Hz failed too. */
     val tvLimit: String? = null,
+    /**
+     * The HDMI signal's real mode when DockOS set it in the display hardware ([HwcOutput]).
+     * Android keeps reporting the TV at its plug-in mode then, so [tv] alone would be wrong.
+     */
+    val output: TvMode? = null,
 ) {
     val docked: Boolean get() = tv != null
+    /** What the TV is really receiving. */
+    val outputMode: TvMode? get() = output ?: tv?.let { TvMode(it.size, it.refreshRate) }
 }
 
 /**
@@ -89,6 +96,20 @@ object ConsoleSession {
     const val LIMIT_60 = "60"
     const val LIMIT_OFF = "off"
     private const val PANEL_RECHECK_MIN_INTERVAL_MS = 5_000L
+    /** How often the hardware output mode is checked while docked (Android can reset it, e.g. on a game's frame-rate request). */
+    private const val HWC_WATCH_MS = 10_000L
+    /**
+     * The phone's own refresh-rate settings as they were before docking, "key=value" lines
+     * ("null" = unset), saved before [applyFrameRate] changes them and put back on undock/exit.
+     */
+    private const val K_FRAME_RATE_ORIG = "frame_rate_orig"
+    /** Settings [applyFrameRate] changes: namespace, key. */
+    private val FRAME_RATE_KEYS = listOf(
+        "global" to "low_power",              // Power saving mode caps every display at 60Hz
+        "secure" to "refresh_rate_mode",      // Samsung Motion smoothness: 0 = Standard (60Hz)
+        "system" to "peak_refresh_rate",
+        "system" to "min_refresh_rate",
+    )
 
     private lateinit var app: Context
     private val prefs by lazy { app.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -124,6 +145,10 @@ object ConsoleSession {
     private var lastSwitch: Pair<String, TvMode>? = null
     private var lastSwitchAt = 0L
     private var droppedSwitch: Pair<String, TvMode>? = null
+    /** Re-checks the hardware output mode while docked, see [startHwcWatch]. */
+    private var hwcWatch: Job? = null
+    /** Frame rate [applyFrameRate] last set this session, so syncs don't repeat it. */
+    private var frameRateApplied: Int? = null
     /** Per-TV mode limits learned from dropped signals; kept across sessions (unlike [prefs]). */
     private val tvLimits by lazy { app.getSharedPreferences("tv_limits", Context.MODE_PRIVATE) }
 
@@ -167,6 +192,8 @@ object ConsoleSession {
                     lastOutput = tv.output
                     outputRequest = null
                     outputFailed = false
+                    // The stats overlay is drawn by the Guide button's accessibility service.
+                    GuideButton.sync(app, consoleOn = true)
                     syncDisplay()
                 }
             }
@@ -260,7 +287,8 @@ object ConsoleSession {
                     setKeepAwake(false)
                     // One failing step must not leave the rest (and the session) half undone.
                     step("panel") { if (_state.value.panelOff || prefs.getBoolean(K_PANEL_OFF_REQUESTED, false)) setPanel(on = true) }
-                    step("output") { restoreOutputMode() }
+                    step("output") { restoreHwcOutput(); restoreOutputMode() }
+                    step("frame rate") { restoreFrameRate() }
                     DebugLog.onUndocked()
                     step("profile") { restoreProfile(force = true) }
                     step("tweaks") { DockTweaks.restoreAll(prefs) }
@@ -336,7 +364,9 @@ object ConsoleSession {
         pendingUndock = null
         droppedSwitch = null
         if (!_state.value.docked) return
-        _state.update { it.copy(tv = null, tvLimit = null) }
+        _state.update { it.copy(tv = null, tvLimit = null, output = null) }
+        hwcWatch?.cancel(); hwcWatch = null
+        HwcOutput.forget()
         // Give the phone its screen back; leave the running app alone.
         panelCheck?.cancel()
         DebugLog.i(TAG, "undocked")
@@ -345,6 +375,7 @@ object ConsoleSession {
         outputFailed = false
         prefs.edit(commit = true) { remove(K_OUTPUT_DISPLAY) } // the mode went with the display
         restorePeakCap()
+        restoreFrameRate()
         _state.update { if (it.notice?.startsWith("TV is at") == true) it.copy(notice = null) else it }
         setKeepAwake(false)
         if (_state.value.panelOff || prefs.getBoolean(K_PANEL_OFF_REQUESTED, false)) setPanel(on = true)
@@ -381,6 +412,7 @@ object ConsoleSession {
             // The TV re-syncs to the new mode and reports it as a display change, which brings us
             // back here with the new size: render for that, not for the mode being replaced.
             val switching = applyOutputMode(s.tv!!)
+            applyFrameRate()
             warnIfLowRefresh(s.tv)
             if (switching) return
             if (dashboardVisible) {
@@ -409,6 +441,8 @@ object ConsoleSession {
      */
     private suspend fun applyOutputMode(tv: ExternalDisplay): Boolean {
         val pref = ConsoleSettings.tv.value.output
+        // Snapdragon: switch the real HDMI signal in the display hardware instead (see HwcOutput).
+        HwcOutput.configs(tv.id)?.let { return applyHwcOutput(tv, it) }
         val current = TvMode(tv.size, tv.refreshRate)
         val limit = tvLimits.getString(tv.name, null)
         val target = when {
@@ -490,6 +524,126 @@ object ConsoleSession {
     }
 
     /**
+     * [applyOutputMode] through the display hardware. Android isn't told: it keeps rendering for
+     * the TV's plug-in mode and the hardware scales that picture to the new signal, so nothing on
+     * Android's side re-syncs and this always returns false. Caller holds [mutex].
+     */
+    private suspend fun applyHwcOutput(tv: ExternalDisplay, configs: List<HwcConfig>): Boolean {
+        val pref = ConsoleSettings.tv.value.output
+        // Android-level switching from an earlier version (or a manual test) only shrinks the
+        // picture into a corner on these phones: undo it.
+        if (prefs.getInt(K_OUTPUT_DISPLAY, -1) >= 0) restoreOutputMode()
+        if (prefs.contains(K_PEAK_ORIG)) restorePeakCap()
+        val androidMode = TvMode(tv.size, tv.refreshRate)
+        // Learned limits come from Android-level switching, which can't work here: ignored.
+        val target = when (pref) {
+            TvOutput.TV_DEFAULT -> androidMode
+            else -> OutputModes.pick(tv.modes, highRefresh = pref == TvOutput.HIGH_REFRESH) ?: androidMode
+        }
+        val want = HwcOutput.match(configs, target)
+        val active = HwcOutput.active(tv.id)
+        if (want == null || active == null) {
+            DebugLog.w(TAG, "no hardware config for $target (active=${active?.mode})")
+            _state.update { it.copy(output = active?.mode?.takeUnless { m -> m.sameAs(androidMode) }) }
+            return false
+        }
+        if (active.index != want.index) {
+            val key = "hwc:${tv.id}:${want.index}"
+            // A refused switch isn't retried on every sync: each attempt makes the TV re-sync (goes black).
+            if (key == outputRequest && outputFailed && SystemClock.elapsedRealtime() - outputRequestAt < OUTPUT_RETRY_MS) return false
+            outputRequest = key
+            outputRequestAt = SystemClock.elapsedRealtime()
+            val ok = HwcOutput.set(want)
+            DebugLog.i(TAG, "HDMI output ${active.mode} -> ${want.mode} ($pref): ok=$ok")
+            DebugLog.snapshotLater("hardware output ${want.mode}")
+            if (!ok) {
+                outputFailed = true
+                val now = HwcOutput.active(tv.id)
+                _state.update { it.copy(output = now?.mode?.takeUnless { m -> m.sameAs(androidMode) }) }
+                return false
+            }
+        }
+        outputFailed = false
+        if (tvLimits.contains(tv.name)) tvLimits.edit(commit = true) { remove(tv.name) }
+        _state.update { s -> s.copy(output = want.mode.takeUnless { m -> m.sameAs(androidMode) }, tvLimit = null) }
+        if (_state.value.output != null) startHwcWatch() else { hwcWatch?.cancel(); hwcWatch = null }
+        return false
+    }
+
+    /**
+     * Frame rate limit (Settings → TV → Frame rate limit). Android paces every app, and the
+     * mirrored TV picture, by the phone panel's refresh rate, even with the panel off. Two phone
+     * settings hold that at 60Hz: Power saving mode and Samsung's Motion smoothness "Standard".
+     * While docked (the phone is usually charging) DockOS turns both off and pins the panel's
+     * rate to the limit with Android's peak/min refresh rate; everything is put back exactly on
+     * undock and Exit console.
+     *
+     * Only on phones where DockOS drives the HDMI output in hardware ([HwcOutput]): elsewhere the
+     * peak refresh rate is used by [capRefreshRate] to steer the TV's own mode. Caller holds [mutex].
+     */
+    private suspend fun applyFrameRate() {
+        if (_state.value.output == null && HwcOutput.configs(_state.value.tv?.id ?: return) == null) return
+        val fps = ConsoleSettings.tv.value.frameRate.fps
+        if (frameRateApplied == fps && prefs.contains(K_FRAME_RATE_ORIG)) return
+        if (!prefs.contains(K_FRAME_RATE_ORIG)) {
+            val read = Privileged.exec(FRAME_RATE_KEYS.joinToString("; ") { (ns, k) -> "echo \"$k=$(settings get $ns $k)\"" })
+                ?.takeIf { it.ok } ?: return
+            prefs.edit(commit = true) { putString(K_FRAME_RATE_ORIG, read.output.trim()) }
+        }
+        val r = Privileged.exec(
+            "settings put global low_power 0; settings put secure refresh_rate_mode 1; " +
+                "settings put system peak_refresh_rate $fps.0; settings put system min_refresh_rate $fps.0",
+        )
+        DebugLog.i(TAG, "frame rate limit ${fps}fps (was ${prefs.getString(K_FRAME_RATE_ORIG, "")?.replace('\n', ' ')}) -> ${r?.exitCode}")
+        if (r?.ok == true) frameRateApplied = fps
+    }
+
+    /** Puts the phone's refresh-rate settings back as they were before [applyFrameRate]. */
+    private suspend fun restoreFrameRate() {
+        frameRateApplied = null
+        val orig = prefs.getString(K_FRAME_RATE_ORIG, null) ?: return
+        val values = orig.lines().mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+        val script = FRAME_RATE_KEYS.joinToString("; ") { (ns, k) ->
+            val v = values[k]
+            if (v == null || v == "null" || v.isEmpty()) "settings delete $ns $k" else "settings put $ns $k ${v.filter { c -> c.isDigit() || c == '.' || c == '-' }}"
+        }
+        val r = Privileged.exec("$script >/dev/null 2>&1; true") ?: return // retried on the next undock/exit
+        DebugLog.i(TAG, "frame rate settings restored (${orig.replace('\n', ' ')}) -> ${r.exitCode}")
+        if (r.ok) prefs.edit(commit = true) { remove(K_FRAME_RATE_ORIG) }
+    }
+
+    /**
+     * Android resets the hardware mode now and then (a game asking for a frame rate, display
+     * power changes): put DockOS's choice back. One cheap service call every [HWC_WATCH_MS].
+     */
+    private fun startHwcWatch() {
+        if (hwcWatch?.isActive == true) return
+        hwcWatch = scope.launch {
+            while (true) {
+                delay(HWC_WATCH_MS)
+                mutex.withLock {
+                    val s = _state.value
+                    val tv = s.tv
+                    if (!s.active || tv == null || s.output == null || pendingUndock?.isActive == true) return@launch
+                    applyOutputMode(tv)
+                }
+            }
+        }
+    }
+
+    /** Puts the HDMI signal back to the mode Android chose (Exit console). Caller holds [mutex]. */
+    private suspend fun restoreHwcOutput() {
+        val s = _state.value
+        hwcWatch?.cancel(); hwcWatch = null
+        val tv = s.tv ?: return
+        if (s.output == null) return
+        val original = HwcOutput.configs(tv.id)?.let { HwcOutput.match(it, TvMode(tv.size, tv.refreshRate)) } ?: return
+        val ok = HwcOutput.set(original)
+        DebugLog.i(TAG, "HDMI output restored to ${original.mode}: ok=$ok")
+        _state.update { it.copy(output = null) }
+    }
+
+    /**
      * Whether SurfaceFlinger's scheduler reports a display running at [target]'s resolution
      * ("activeMode={…, resolution=1920x1080, …}"). True when it can't be checked, so a dump
      * format DockOS doesn't recognise never blocks a working switch.
@@ -561,7 +715,8 @@ object ConsoleSession {
      */
     private fun warnIfLowRefresh(tv: ExternalDisplay) {
         val ours = _state.value.notice?.startsWith("TV is at") == true
-        if (tv.refreshRate >= 50f) {
+        val rate = _state.value.output?.refreshRate ?: tv.refreshRate
+        if (rate >= 50f) {
             if (ours) _state.update { it.copy(notice = null) }
             return
         }
@@ -577,7 +732,7 @@ object ConsoleSession {
             Privileged.status.value != Privileged.Status.READY -> "Turn on enhanced mode so DockOS can switch it to $altName."
             else -> "Android didn't switch it to $altName. An adapter that supports 4K at 60Hz avoids this."
         }
-        val text = "TV is at ${tv.refreshRate.roundToInt()}Hz, so motion looks choppy. $fix"
+        val text = "TV is at ${rate.roundToInt()}Hz, so motion looks choppy. $fix"
         if (_state.value.notice == null || ours) _state.update { it.copy(notice = text) }
     }
 

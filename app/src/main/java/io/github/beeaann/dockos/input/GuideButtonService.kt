@@ -96,9 +96,19 @@ class GuideButtonService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
+    /** Refresh rate / FPS readout on the TV; lives as long as the service is connected. */
+    private var stats: StatsOverlay? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         DebugLog.i(TAG, "Guide button service connected")
+        stats = StatsOverlay(this).also { it.start() }
+    }
+
+    override fun onDestroy() {
+        stats?.stop()
+        stats = null
+        super.onDestroy()
     }
 
     private companion object {
@@ -123,9 +133,12 @@ object GuideButton {
     fun canManage(context: Context) =
         context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
-    /** On while the console is on and the setting allows it; off otherwise. Returns false if it couldn't be changed. */
+    /**
+     * On while the console is on and the Guide button setting or the stats overlay (which this
+     * service draws) needs it; off otherwise. Returns false if it couldn't be changed.
+     */
     fun sync(context: Context, consoleOn: Boolean): Boolean =
-        setEnabled(context, consoleOn && ConsoleSettings.guideButtonHome.value)
+        setEnabled(context, consoleOn && (ConsoleSettings.guideButtonHome.value || ConsoleSettings.tv.value.statsOverlay))
 
     fun setEnabled(context: Context, on: Boolean): Boolean {
         if (!canManage(context)) return false

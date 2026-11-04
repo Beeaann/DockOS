@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import io.github.beeaann.dockos.console.ConsoleSession
 import io.github.beeaann.dockos.privileged.Privileged
 import io.github.beeaann.dockos.settings.AspectMode
+import io.github.beeaann.dockos.settings.FrameRateLimit
 import io.github.beeaann.dockos.settings.RenderResolution
 import io.github.beeaann.dockos.settings.TvOutput
 import io.github.beeaann.dockos.settings.TvSettings
@@ -61,6 +64,7 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
     val p = LocalPalette.current
     val tv = ui.tv
     val first = remember { FocusRequester() }
+    val phoneHz = rememberPhoneRefreshRate()
     fun onOff(v: Boolean) = if (v) "On" else "Off"
     fun <E : Enum<E>> next(values: Array<E>, current: E, skip: Set<E> = emptySet()): E {
         var i = current.ordinal
@@ -79,7 +83,8 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
                 }
             }
             item {
-                val tvNow = ui.session.tv?.let { "TV output ${it.size.long}×${it.size.short} at ${Math.round(it.refreshRate)}Hz" }
+                val tvNow = ui.session.outputMode?.let { "TV output ${it.size.long}×${it.size.short} at ${Math.round(it.refreshRate)}Hz" }
+                    ?.let { if (phoneHz != null) "$it  ·  phone $phoneHz Hz" else it }
                 val now = ui.session.profile?.size?.let { "rendering ${it.long}×${it.short}, ${ratioLabel(it.long.toDouble() / it.short)}" }
                 val line = listOfNotNull(tvNow, now).joinToString("  ·  ")
                 if (line.isNotEmpty()) Text(line, color = p.textSecondary, fontSize = 14.sp)
@@ -91,8 +96,27 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
                     ConsoleSession.LIMIT_OFF -> if (tv.output != TvOutput.TV_DEFAULT) " (this TV: not supported)" else ""
                     else -> ""
                 }
-                SettingRow("Refresh rate", tv.output.label + limited, null) {
+                val now = listOfNotNull(
+                    ui.session.outputMode?.let { "TV ${Math.round(it.refreshRate)}Hz" },
+                    phoneHz?.let { "phone ${it}Hz" },
+                ).joinToString(" · ")
+                SettingRow("Refresh rate", tv.output.label + limited + if (now.isNotEmpty()) "  ($now)" else "", null) {
                     actions.updateTv { it.copy(output = next(TvOutput.entries.toTypedArray(), it.output)) }
+                }
+            }
+            item {
+                SettingRow("Frame rate limit", tv.frameRate.label, null) {
+                    actions.updateTv { it.copy(frameRate = next(FrameRateLimit.entries.toTypedArray(), it.frameRate)) }
+                }
+            }
+            item {
+                SettingRow("Show refresh rate", onOff(tv.showRefreshRate), null) {
+                    actions.updateTv { it.copy(showRefreshRate = !it.showRefreshRate) }
+                }
+            }
+            item {
+                SettingRow("Show FPS", onOff(tv.showFps), null) {
+                    actions.updateTv { it.copy(showFps = !it.showFps) }
                 }
             }
             item {
@@ -153,7 +177,10 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
                     "Refresh rate: Android always sends a TV its highest resolution, even when the adapter can only " +
                         "carry it at 30Hz, which makes everything choppy. 60Hz picks the sharpest mode that runs at 60Hz, " +
                         "which is what games and emulators are made for; the highest refresh rate makes menus smoother " +
-                        "but can make emulators stutter. Picture shape and resolution apply from the next game you start. " +
+                        "but can make emulators stutter. Frame rate limit: games and the TV picture run at the phone " +
+                        "screen's rate, so while docked DockOS turns off Power saving and Motion smoothness \"Standard\" " +
+                        "(both cap it at 60) and puts them back when you undock. The phone's screen can only run at " +
+                        "30, 60, 96 or 120. Picture shape and resolution apply from the next game you start. " +
                         "Lower resolutions run games more smoothly and keep the phone cooler; the TV scales the picture up.",
                     color = p.textSecondary, fontSize = 13.sp, modifier = Modifier.width(640.dp),
                 )
@@ -161,6 +188,27 @@ fun TvSettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> 
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** The phone's own display refresh rate (what paces games and the mirrored TV picture), updated live. */
+@Composable
+private fun rememberPhoneRefreshRate(): Int? {
+    val context = LocalContext.current
+    val state = produceState<Int?>(null) {
+        val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+        fun read() = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?.let { Math.round(it) }
+        value = read()
+        val listener = object : android.hardware.display.DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == android.view.Display.DEFAULT_DISPLAY) value = read()
+            }
+        }
+        dm.registerDisplayListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        awaitDispose { dm.unregisterDisplayListener(listener) }
+    }
+    return state.value
 }
 
 private fun aspectLabel(tv: TvSettings) = when (tv.aspect) {

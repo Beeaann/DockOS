@@ -132,14 +132,19 @@ fun ConsoleApp(ui: ConsoleUiState, actions: ConsoleActions) {
     // Remember the focused game by package, not position: the row reorders (running games first).
     var homeFocus by rememberSaveable { mutableStateOf<String?>(null) }
     // Home pressed (or back from a game): always return to the home screen.
-    LaunchedEffect(ui.homeTick) { if (ui.homeTick > 0) screen = Screen.HOME }
+    LaunchedEffect(ui.homeTick) {
+        if (ui.homeTick > 0) {
+            Sfx.play(Sfx.Sound.BACK)
+            screen = Screen.HOME
+        }
+    }
     BackHandler(enabled = screen != Screen.HOME) {
         Sfx.play(Sfx.Sound.BACK)
         screen = parentOf(screen)
     }
     // The console home is the root: Back does nothing (it would otherwise close the activity,
     // and Android would immediately reopen it as the home app).
-    BackHandler(enabled = screen == Screen.HOME) { }
+    BackHandler(enabled = screen == Screen.HOME) { Sfx.play(Sfx.Sound.BACK) }
     val back = { screen = Screen.HOME }
 
     val toSettings = { screen = Screen.SETTINGS }

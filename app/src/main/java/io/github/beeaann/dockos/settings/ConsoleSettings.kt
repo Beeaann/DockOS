@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 
 /** Interface sound effects (moving, selecting, launching…). */
 enum class SoundLevel(val label: String, val volume: Float) {
-    OFF("Off", 0f), LOW("Low", 0.35f), MEDIUM("Medium", 0.65f), HIGH("High", 1f),
+    OFF("Off", 0f), LOW("Low", 0.525f), MEDIUM("Medium", 0.975f), HIGH("High", 1.5f),
 }
 
 enum class ThemeMode(val label: String) { SYSTEM("System default"), LIGHT("Light"), DARK("Dark") }
@@ -46,11 +46,23 @@ enum class TvOutput(val label: String) {
     TV_DEFAULT("TV default"),
 }
 
-/** Dashboard and system UI size on the TV, as the dp width of the landscape canvas. */
+/** Dashboard and system UI size on the TV, as the dp width of the landscape canvas (wider = smaller UI). */
 enum class UiSize(val label: String, val dpWidth: Int) {
+    EXTRA_SMALL("Extra small", 1600),
     SMALL("Small", 1280),
-    DEFAULT("Default", 960),
-    LARGE("Large", 800),
+    LARGE("Large", 960),
+}
+
+/**
+ * Frame rate limit while docked. Only rates the phone's own display can run at: Android paces
+ * every app, and the mirrored TV picture, by the phone panel's refresh rate (even with the panel
+ * off), and can only divide that rate evenly. On an S23 Ultra that is 120, 96, 60, 48, 30, 24, 10.
+ */
+enum class FrameRateLimit(val label: String, val fps: Int) {
+    FPS_30("30 fps", 30),
+    FPS_60("60 fps", 60),
+    FPS_96("96 fps", 96),
+    FPS_120("120 fps", 120),
 }
 
 /** Everything under Settings → TV. */
@@ -59,7 +71,7 @@ data class TvSettings(
     /** Long/short ratio chosen in the picture-shape calibration; used when [aspect] is CUSTOM. */
     val customAspect: Double = 16.0 / 9,
     val resolution: RenderResolution = RenderResolution.AUTO,
-    val uiSize: UiSize = UiSize.DEFAULT,
+    val uiSize: UiSize = UiSize.SMALL,
     /** Extra screen-area inset for TVs that crop the edges (overscan), as a fraction per side. */
     val overscanX: Float = 0f,
     val overscanY: Float = 0f,
@@ -70,7 +82,16 @@ data class TvSettings(
     val closeOtherGames: Boolean = true,
     val performanceMode: Boolean = true,
     val output: TvOutput = TvOutput.SMOOTH,
+    /** Overlay in the top-left corner (over games too) showing the TV's refresh rate. */
+    val showRefreshRate: Boolean = false,
+    /** Overlay in the top-left corner showing frames per second drawn to the TV. */
+    val showFps: Boolean = false,
+    /** Highest frame rate while docked; DockOS lifts Android's 60Hz caps (power saving, Motion smoothness) up to it. */
+    val frameRate: FrameRateLimit = FrameRateLimit.FPS_120,
 ) {
+    /** Either overlay is on. */
+    val statsOverlay: Boolean get() = showRefreshRate || showFps
+
     /** The aspect ratio to render at, or null to match the TV. */
     val aspectRatio: Double?
         get() = if (aspect == AspectMode.CUSTOM) customAspect else aspect.ratio
@@ -155,6 +176,9 @@ object ConsoleSettings {
             putBoolean("tv_close_other", t.closeOtherGames)
             putBoolean("tv_performance", t.performanceMode)
             putString("tv_output", t.output.name)
+            putBoolean("tv_show_refresh", t.showRefreshRate)
+            putBoolean("tv_show_fps", t.showFps)
+            putString("tv_frame_rate", t.frameRate.name)
         }
     }
 
@@ -179,6 +203,9 @@ object ConsoleSettings {
             closeOtherGames = prefs.getBoolean("tv_close_other", d.closeOtherGames),
             performanceMode = prefs.getBoolean("tv_performance", d.performanceMode),
             output = enumPref("tv_output", d.output),
+            showRefreshRate = prefs.getBoolean("tv_show_refresh", d.showRefreshRate),
+            showFps = prefs.getBoolean("tv_show_fps", d.showFps),
+            frameRate = enumPref("tv_frame_rate", d.frameRate),
         )
         _guideButtonHome.value = prefs.getBoolean(K_GUIDE_HOME, true)
         _debugLog.value = prefs.getBoolean(K_DEBUG_LOG, false)

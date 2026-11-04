@@ -118,7 +118,7 @@ fun HomeScreen(
             .background(Brush.linearGradient(listOf(tint.copy(alpha = if (p.isDark) 0.45f else 0.30f), Color.Transparent)))
             .onPreviewKeyEvent { e ->
                 if (e.key != Key.Menu) return@onPreviewKeyEvent false
-                if (e.type == KeyEventType.KeyUp) powerMenu = true
+                if (e.type == KeyEventType.KeyUp) { Sfx.play(Sfx.Sound.SELECT); powerMenu = true }
                 true
             }
     ) {
@@ -356,13 +356,13 @@ private fun FocusedHeader(
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
             if (entry != null) {
                 ButtonPrompt("A", if (running) "Resume" else "Start", onClick = onStart)
-                ButtonPrompt("+", "Options", onClick = onOptions)
+                ButtonPrompt("+", "Options", onClick = { Sfx.play(Sfx.Sound.SELECT); onOptions() })
                 if (running) {
-                    ButtonPrompt("X", "Close", onClick = onClose)
+                    ButtonPrompt("X", "Close", onClick = { Sfx.play(Sfx.Sound.SELECT); onClose() })
                     RunningPill()
                 }
             } else if (isAllSoftware) {
-                ButtonPrompt("A", "Open", onClick = onAllSoftware)
+                ButtonPrompt("A", "Open", onClick = { Sfx.play(Sfx.Sound.SELECT); onAllSoftware() })
             }
         }
     }
@@ -623,7 +623,7 @@ private fun BottomBar(ui: ConsoleUiState) {
         val status = buildList {
             ui.session.notice?.let { add(it) }
             if (ui.privileged != Privileged.Status.READY) add("Limited mode")
-            ui.session.tv?.let { add("TV ${it.size.long}×${it.size.short} · ${kotlin.math.round(it.refreshRate).toInt()}Hz") }
+            ui.session.outputMode?.let { add("TV ${it.size.long}×${it.size.short} · ${kotlin.math.round(it.refreshRate).toInt()}Hz") }
         }
         Text(
             status.joinToString("  ·  "),
