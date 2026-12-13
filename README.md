@@ -11,8 +11,8 @@ DockOS is an Android app, not a custom ROM or a Samsung DeX skin. You turn the c
 by opening DockOS, and **off** with *Power → Exit console*, which hands everything back to your
 normal phone launcher.
 
-> **Status: early development (Phase 0).** The app builds and runs, but the docking behavior has
-> not yet been verified on real hardware. The initial target is the **Samsung Galaxy S23 Ultra**.
+> **Status: early development.** HDMI mode switching and the frame rate limits were checked by hand
+> on a **Samsung Galaxy S23 Ultra** and a Panasonic TV. The complete app still needs device testing.
 > See [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md) and help by filing a device report.
 
 ## How it works
