@@ -19,10 +19,31 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Permanent signing key from repository secrets, so builds install over each other.
+      # Missing on forks: those builds fall back to a throwaway debug key.
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DOCKOS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dockos.jks"
+            echo "DOCKOS_KEYSTORE=$RUNNER_TEMP/dockos.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing secret: using a throwaway debug key."
+          fi
+
       - name: Lint, test, build
+        env:
+          DOCKOS_KEYSTORE_PASSWORD: ${{ secrets.DOCKOS_KEYSTORE_PASSWORD }}
+          DOCKOS_KEY_ALIAS: ${{ secrets.DOCKOS_KEY_ALIAS }}
+          DOCKOS_KEY_PASSWORD: ${{ secrets.DOCKOS_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --stacktrace
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dockos.jks"
 
       - uses: actions/upload-artifact@v4
         with:

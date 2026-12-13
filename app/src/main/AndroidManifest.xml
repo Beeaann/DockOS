@@ -50,13 +50,19 @@
             android:name="com.google.android.gms.games.APP_ID"
             android:value="@string/game_services_project_id" />
 
-        <!-- The console dashboard. Launched from the phone's app drawer to turn the console "on". -->
+        <!--
+            The console dashboard. Launched from the phone's app drawer to turn the console "on".
+            Resizeable: DockOS resizes the display for the TV while the dashboard is open. A
+            non-resizeable activity is frozen at its old size then (size-compatibility mode) and
+            shows as a small box in the middle of the TV. configChanges handles every change
+            itself, so nothing restarts.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
-            android:resizeableActivity="false"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
             android:theme="@style/Theme.DockOS">
             <intent-filter>

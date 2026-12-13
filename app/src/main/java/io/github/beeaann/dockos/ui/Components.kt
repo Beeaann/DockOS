@@ -116,7 +116,8 @@ fun FocusSurface(
             }
             .onGamepad(
                 Key.ButtonA to onClick, Key.DirectionCenter to onClick, Key.Enter to onClick,
-                Key.NumPadEnter to onClick, *extraKeys,
+                // Extra buttons (Options, Close…) get the select sound too: every press is heard.
+                Key.NumPadEnter to onClick, *extraKeys.map { (key, action) -> key to { Sfx.play(Sfx.Sound.SELECT); action() } }.toTypedArray(),
             )
             .focusable()
             .pointerInput(selectOnTap, onLongPress != null) {

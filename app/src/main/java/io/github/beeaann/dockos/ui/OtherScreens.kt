@@ -294,7 +294,7 @@ fun SettingsScreen(ui: ConsoleUiState, actions: ConsoleActions, onBack: () -> Un
     ScreenScaffold("Settings", onBack) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(6.dp)) {
             item {
-                val value = ui.session.tv?.let { "${it.size.long}×${it.size.short}" } ?: "Picture shape, resolution, screen area"
+                val value = ui.session.outputMode?.let { "${it.size.long}×${it.size.short} · ${kotlin.math.round(it.refreshRate).toInt()}Hz" } ?: "Picture shape, resolution, screen area"
                 SettingRow("TV", value, first) { navigate(Screen.TV) }
             }
             item {

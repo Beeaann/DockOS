@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Key filtering only: no window content, no gestures, no events. DockOS uses it to see the
-    controller's Guide button before apps that swallow it (e.g. RetroArch) do.
+    controller's Guide button before apps that swallow it (e.g. RetroArch) do, and to draw the
+    optional refresh rate / FPS readout over games (an accessibility overlay window).
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/guide_button_service_description"
